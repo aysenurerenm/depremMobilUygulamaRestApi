@@ -21,23 +21,26 @@ class ToplanmaAlanlari(models.Model):
     mahalleAdı = models.CharField(max_length=255)
     depoID = models.ForeignKey(
         'Depo', on_delete=models.SET_NULL, null=True, blank=True, db_column="depoID")
+    kullaniciID = models.ForeignKey(
+        'Kullanici', on_delete=models.SET_NULL, null=True, blank=True, db_column="kullaniciID")
 
 
     class Meta:
         db_table = '"ToplanmaAlanları"'
 
     def __str__(self):
-        return self.Ad
+        return f"{self.ilceAd} - {self.mahalleAdı}"
 # ======================
 #       KULLANICI
 # ======================
+from django.contrib.postgres.fields import ArrayField
 class Kullanici(models.Model):
     kullaniciID = models.AutoField(primary_key=True)
     rolID = models.ForeignKey(
         Rol, on_delete=models.CASCADE, db_column="rolID"
     )
-    email = models.CharField(max_length=255)
-    telefon = models.CharField(max_length=20)
+    email = models.CharField(max_length=255,blank=True, null=True)
+    telefon = models.CharField(max_length=20,blank=True, null=True)
     yas = models.IntegerField(null=True)
     alanID = models.ForeignKey(
         ToplanmaAlanlari,
@@ -47,14 +50,19 @@ class Kullanici(models.Model):
         db_column="alanID"
     )
     kullaniciDurum = models.CharField(max_length=50, null=True,blank=True,default='bilinmiyor')
-    yakinID = models.CharField(max_length=50, null=True,blank=True)
+    yakinID = ArrayField(models.IntegerField(), blank=True, default=list)
     Ad = models.CharField(max_length=255)
     Soyad = models.CharField(max_length=255)
-    Sifre = models.CharField(max_length=255)
+    Sifre = models.CharField(max_length=255,blank=True, null=True)
     TC = models.CharField(max_length=11)
-    cinsiyet = models.BooleanField(default=True)
+    cinsiyet = models.BooleanField(blank=True, null=True)  # True: Erkek, False: Kadın, Null: Belirtilmemiş
+    durumGuncellemeZamani = models.DateTimeField(auto_now=True, null=True, blank=True)
+    
 
-    rolID = models.ForeignKey(Rol, on_delete=models.CASCADE, db_column="rolID")
+    
+    enlem = models.FloatField(null=True, blank=True)
+    boylam = models.FloatField(null=True, blank=True)
+    aciklama = models.TextField(null=True, blank=True)
 
     class Meta:
         db_table = '"Kullanici"'
@@ -62,6 +70,18 @@ class Kullanici(models.Model):
     def __str__(self):
         return f"{self.ad} {self.soyad}"
 
+
+class Bildirim(models.Model):
+    # T.C. yerine Android'den gelen kullanıcı ID'sini tutmak için (Integer veya ForeignKey)
+    ekleyen_id = models.IntegerField() 
+    eklenen_id = models.IntegerField() 
+    
+    # Android tarafı ad ve soyadı ayrı beklediği için ayrı tutmak en sağlıklısı
+    ekleyen_ad = models.CharField(max_length=50, blank=True, null=True)
+    ekleyen_soyad = models.CharField(max_length=50, blank=True, null=True)
+    
+    gosterildi_mi = models.BooleanField(default=False)
+    olusturulma_tarihi = models.DateTimeField(auto_now_add=True)
 
 
 
@@ -94,6 +114,9 @@ class Ihtiyac(models.Model):
     )
     ihtiyacdurum = models.CharField(max_length=50)
     talepZamanı = models.DateTimeField()
+    tamamlanmaZamanı=models.DateTimeField()
+    onaylanmaZamanı=models.DateTimeField()
+    sevkiyatZamanı=models.DateTimeField()
     
 
     class Meta:
@@ -145,8 +168,8 @@ class YukKaydi(models.Model):
 #       ARAÇLAR
 # ======================
 class Arac(models.Model):
-    #enlem = models.FloatField()
-    #boylam = models.FloatField()
+    enlem = models.FloatField()
+    boylam = models.FloatField()
     #son_guncelleme = models.DateTimeField(auto_now=True)
     aracID = models.AutoField(primary_key=True)
     plaka = models.CharField(max_length=255)
@@ -164,9 +187,6 @@ class Arac(models.Model):
 
 
 
-# ======================
-#    YARDIM ULASIMI
-# ======================
 class YardimUlasim(models.Model):
     ulasimID = models.AutoField(primary_key=True)
     depoID = models.ForeignKey(Depo, on_delete=models.CASCADE, db_column="depoID")
@@ -178,12 +198,17 @@ class YardimUlasim(models.Model):
         null=True,
         blank=True
     )
-    yukID=models.ForeignKey(YukKaydi, on_delete=models.CASCADE, db_column="yukID")
+    yukID=models.ForeignKey('YukKaydi', on_delete=models.CASCADE, db_column="yukID")
     durum = models.CharField(max_length=255)
     urunID = models.ForeignKey(
         "Urunler",
         on_delete=models.RESTRICT,
         db_column="urunID"
+    )
+    ihtiyacID = models.ForeignKey(
+        Ihtiyac,
+        on_delete=models.CASCADE,
+        db_column="ihtiyacID"
     )
 
     class Meta:
@@ -192,7 +217,7 @@ class YardimUlasim(models.Model):
 
 class ToplanmaAlaniIhtiyacVeYardim(models.Model):
     alanID = models.IntegerField()
-    alan_adi = models.CharField(max_length=255)
+    #alan_adi = models.CharField(max_length=255)
 
     ihtiyacID = models.IntegerField(primary_key=True)
     urunID = models.IntegerField()
@@ -212,28 +237,30 @@ class ToplanmaAlaniIhtiyacVeYardim(models.Model):
 
 
 class SurucuSevkiyatView(models.Model):
-    kullaniciid = models.IntegerField(primary_key=True)
+    # primary_key=True olan alanda db_column eklemek kritiktir
+    kullaniciID = models.IntegerField(db_column='kullaniciID')
 
-    surucu_ad = models.CharField(max_length=100)
-    surucu_soyad = models.CharField(max_length=100)
-    surucu_telefon = models.CharField(max_length=20)
-    surucu_email = models.CharField(max_length=150)
-    surucu_tc = models.CharField(max_length=20)
+    surucu_ad = models.CharField(max_length=100, db_column='surucu_ad')
+    surucu_soyad = models.CharField(max_length=100, db_column='surucu_soyad')
+    surucu_telefon = models.CharField(max_length=20, db_column='surucu_telefon')
+    surucu_email = models.CharField(max_length=150, db_column='surucu_email')
+    surucu_tc = models.CharField(max_length=20, db_column='surucu_tc')
 
-    aracid = models.IntegerField()
-    plaka = models.CharField(max_length=50)
-    arac_durumu = models.CharField(max_length=50)
-    arac_kapasitesi = models.IntegerField()
-    aractip = models.CharField(max_length=50)
+    aracID = models.IntegerField(db_column='aracID')
+    plaka = models.CharField(max_length=50, db_column='plaka')
+    arac_durumu = models.CharField(max_length=50, db_column='arac_durumu')
+    arac_kapasitesi = models.IntegerField(db_column='arac_kapasitesi')
+    aractip = models.CharField(max_length=50, db_column='aracTip') # SQL'de 'aracTip' olarak geçiyor
 
-    ulasimid = models.IntegerField()
-    depoid = models.IntegerField()
-    alanid = models.IntegerField()
-    yukid = models.IntegerField()
-    sevkiyat_durumu = models.CharField(max_length=50)
+    ulasimid = models.IntegerField(primary_key=True, db_column='ulasimID') # SQL'de 'ulasimID'
+    depoID = models.IntegerField(db_column='depoID')
+    alanID = models.IntegerField(db_column='alanID')
+    yukID = models.IntegerField(db_column='yukID')
+    sevkiyat_durumu = models.CharField(max_length=50, db_column='sevkiyat_durumu')
 
-    Ad = models.CharField(max_length=255)          # toplanma alanı adı
-    depo_Ad = models.CharField(max_length=255)     # depo adı
+    # SQL'de AS "Ad" ve AS "depo_Ad" şeklinde tanımlanmışlar
+    alan_adi = models.CharField(max_length=255, db_column='Ad') 
+    depo_adi = models.CharField(max_length=255, db_column='depo_Ad')
 
     class Meta:
         managed = False
@@ -335,6 +362,8 @@ class KullaniciYakinView(models.Model):
     yakin_email = models.CharField(max_length=255)
     yakin_telefon = models.CharField(max_length=50)
     yakin_durum = models.CharField(max_length=50, null=True)
+    yakin_aciklama = models.TextField(null=True,blank=True)
+    yakin_durum_guncelleme_zamani = models.DateTimeField(auto_now=True, null=True, blank=True)
 
     class Meta:
         managed = False  # VIEW olduğu için Django migrate etmeyecek
@@ -402,3 +431,43 @@ class DepoYetkilisiView(models.Model):
     class Meta:
         managed = False               # 👈 ÇOK ÖNEMLİ
         db_table = '"depo_yetkilileri"'
+
+# models.py
+from django.db import models
+from django.utils import timezone
+
+class KullaniciDurumBildirim(models.Model):
+    STATUS_CHOICES = [
+        ('SAFE', 'Güvende'),
+        ('DANGER', 'Tehlikede'),
+    ]
+    
+    # PostgreSQL'deki SERIAL PRIMARY KEY karşılığı
+    bildirimID = models.AutoField(primary_key=True)
+    
+    # Durumu değişen (Butona basan / Yardım isteyen) kullanıcı
+    gonderen = models.ForeignKey(
+        'Kullanici', 
+        on_delete=models.CASCADE, 
+        related_name='gonderilen_durum_bildirimleri',
+        db_column='gonderen_id' # PostgreSQL'deki kolon adıyla birebir eşitlemek için
+    )
+    
+    # Bildirimi alacak olan yakın arkadaş (Ters sorgu sonucu)
+    alici = models.ForeignKey(
+        'Kullanici', 
+        on_delete=models.CASCADE, 
+        related_name='alinan_durum_bildirimleri',
+        db_column='alici_id'
+    )
+    
+    durum = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    mesaj = models.CharField(max_length=255)
+    gosterildi_mi = models.BooleanField(default=False)
+    olusturulmaZamani = models.DateTimeField(default=timezone.now, db_column='olusturulmaZamani')
+
+    class Meta:
+        db_table = 'myapp_kullanicidurumbildirim' # PostgreSQL'deki tablo adınla birebir eşliyoruz
+
+    def __str__(self):
+        return f"{self.gonderen.Ad} -> {self.alici.Ad} ({self.durum})"
